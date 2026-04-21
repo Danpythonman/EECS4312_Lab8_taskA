@@ -3,6 +3,8 @@
 
 Requirements #1:
 
+The target user's persona is very busy and has little cognitive energy to spare. She prefers systems to be helpful without presenting too much choice to reduce decision making. She uses automation to make her life easier and does not want to have to manually resolve errors.
+
 The system's objective is to recommend appointment slots given constraints such as busy intervals, working hours, buffer times, etc.
 
 Inputs
@@ -24,83 +26,181 @@ Functional requirements
 3. The system shall allow users to enforce a buffer time between meetings.
 4. The system shall allow users to restrict results to a time window.
 5. The system shall return time intervals sorted chronologically.
+6. The system shall inform the user reasons why an appointment could not be scheduled if an appointment cannot be scheduled.
+7. The system shall suggest actions the user can take if an appointment cannot be scheduled.
 
 Constraints
 
-1. Appointments must only be scheduled during working hours.
-2. More than one appointment cannot occur simultaneously.
-3. The system must produce deterministic results.
-4. All provided constraints must be satisfied, otherwise no time slots should be returned.
-5. The timeslots must be at least as long as the required duration.
-6. Meeting duration must be shorter than the working day.
+C1
+Persona: Jane
+Persona attribute: Acts quickly and rarely revisits system suggestions
+Attribute type: Behavior
+Operationalization: Converted into constraint
+Derived Constraint: The system must return suggestions in a stable, chronological order so the first result is always the most immediately actionable slot.
+Current support level: Fully supported
 
-Invariants
+C2
+Persona: Jane
+Persona attribute: Prefers concise outputs and minimal interaction
+Attribute type: Need
+Operationalization: Converted into constraint
+Derived Constraint: The system must return only valid slots with no explanatory noise; invalid or filtered slots must not appear in output.
+Current support level: Fully supported
 
-1. Two appointments never overlap temporally.
-2. No appointments are scheduled outside of working hours.
-3. No appointments are scheduled with less than the provided buffer time between them.
+C3
+Persona: Jane
+Persona attribute: Systems behave inconsistently in similar situations
+Attribute type: Pain Point
+Operationalization: Converted into constraint
+Derived Constraint: Given identical inputs, the system must always produce identical output (deterministic behavior).
+Current support level: Fully supported
 
-Negative requirements
+C4
+Persona: Mo
+Persona attribute: Deterministic system behavior under ties or conflicting conditions
+Attribute type: Need
+Operationalization: Converted into constraint
+Derived Constraint: When busy intervals overlap or are unsorted, the system must normalize them before computing availability, producing the same result regardless of input ordering.
+Current support level: Fully supported
 
-1. The system shall not schedule two meetings separated by less time than the provided buffer time.
-2. The system shall not schedule any meeting outside of working hours.
+C5
+Persona: Mo
+Persona attribute: Explicitly handle edge cases instead of silent failure
+Attribute type: Need
+Operationalization: Converted into constraint
+Derived Constraint: If no valid slots exist (e.g., duration exceeds all gaps, buffer eliminates all availability), the system must return an empty list rather than silently omitting results or erroring.
+Current support level: Fully supported
 
-Tie-breaking rules
+C6
+Persona: Mo
+Persona attribute: Not understanding why the system changed or rejected an action
+Attribute type: Pain Point
+Operationalization: Narrative only
+Derived Constraint: N/A: the current system returns slots without explanations. Full support would require justification output
+Current support level: Not supported
 
-- Scenarios with more appointments scheduled should be prioritized.
-
-Exceptions and day-specific rules
-
-- No appointments should be scheduled on holidays.
-- The system should allow the user to schedule appointments outside of working hours if needed.
-- The system should allow the user to schedule recurring meetings/lunch breaks.
+C7
+Persona: Jane
+Persona attribute: Automatic handling of conflicts
+Attribute type: Need
+Operationalization: Converted into constraint
+Derived Constraint: The system must merge overlapping or adjacent busy intervals automatically before evaluating free gaps, requiring no pre-processing by the caller.
+Current support level: Fully supported
 
 Acceptance criteria
 
 AC1:
-Given an appointment with X minutes duration to be scheduled.
-When the schedule has no available intervals of at least X minutes.
-Then the system shall indicate that the appointment cannot be scheduled.
-Linked Constraint ID(s): C1, C2, C4
+Given working hours of 09:00–17:00 and no busy intervals
+When the system is queried for a 30-minute slot
+Then the first returned slot starts at 09:00 and all returned slots fall within 09:00–17:00.
+Linked Constraint ID(s): C1, C2
 
 AC2:
-Given an appointment to be scheduled.
-When two schedules have the exact same appointments currently scheduled.
-Then the system shall produce the exact same output for both schedules.
-Linked Constraint ID(s): C3
+Given identical inputs provided on two separate invocations
+When the system returns suggestions both times
+Then the output lists are identical in order and content.
+Linked Constraint ID(s): C3, C4
 
 AC3:
-Given an appointment with X minutes duration to be scheduled.
-When the schedule's working hours are less than X minutes.
-Then the system shall indicate that the appointment cannot be scheduled.
-Linked Constraint ID(s): C6
+Given busy intervals provided in unsorted or overlapping order (e.g., 10:00–11:00 and 10:30–11:30)
+When the system computes availability
+Then the resulting free gaps reflect the merged interval 10:00–11:30 with no duplication.
+Linked Constraint ID(s): C4, C7
 
 AC4:
-Given an appointment with X minutes duration to be scheduled.
-When the schedule has a single availability of at least X minutes.
-Then the system provide that single availability as output.
+Given a required meeting duration longer than any free gap within working hours
+When the system is queried
+Then it returns an empty list and does not throw an error or produce a partial result.
 Linked Constraint ID(s): C5
 
 AC5:
-Given an appointment with X minutes duration to be scheduled.
-When the schedule has multiple availabilities of at least X minutes.
-Then the system provide all the availabilities sorted chronologically.
-Linked Constraint ID(s): C3, C5
+Given a 15-minute free gap and a 10-minute required duration with a 10-minute buffer
+When the system evaluates that gap
+Then it is excluded from results because the buffer eliminates valid availability.
+Linked Constraint ID(s): C5, C7
 
 AC6:
-Given an appointment with X minutes duration to be scheduled plus Y minutes buffer time.
-When the schedule has multiple availabilities of at least X+2Y minutes.
-Then the system provide all the availabilities sorted chronologically.
-Linked Constraint ID(s): C2, C3, C4, C5
+Given any set of valid inputs
+When the system returns suggestions
+Then no returned slot overlaps any busy interval, including buffer padding, and no slot falls outside working hours.
+Linked Constraint ID(s): C1, C2, C7
 
-Edge cases
+AC7:
+Given no free gaps exist within working hours after applying buffer constraints
+When the system is queried
+Then it returns an empty list with no output entries rather than a null, exception, or partial slot.
+Linked Constraint ID(s): C5, C6
+
+Edge cases:
 
 EC1:
-Description: No available slots in the schedule given the constraints.
-Linked Constraint ID(s): C1, C2, C4
-Covered by Acceptance Criteria ID(s): AC1
+Description: No free gaps exist within working hours after all busy intervals are applied and system must return an empty list.
+Linked Constraint ID(s): C5
+Covered by Acceptance Criteria ID(s): AC4, AC7
 
 EC2:
-Description: Smallest gap in schedule is smaller than requested duration.
-Linked Constraint ID(s): C1, C2, C4
-Covered by Acceptance Criteria ID(s): AC1
+Description: Required meeting duration exactly equals a free gap and the slot is valid and must be included.
+Linked Constraint ID(s): C1, C5
+Covered by Acceptance Criteria ID(s): AC6
+
+EC3:
+Description: Buffer time eliminates an otherwise valid free gap and the gap must be excluded from results.
+Linked Constraint ID(s): C5, C7
+Covered by Acceptance Criteria ID(s): AC5
+
+EC4:
+Description: Busy intervals are overlapping or unsorted means the system must merge them before computing availability.
+Linked Constraint ID(s): C4, C7
+Covered by Acceptance Criteria ID(s): AC3
+
+EC5:
+Description: If Two busy intervals are adjacent with zero gap between them (e.g., 10:00–11:00 and 11:00–12:00) then system must treat them as continuous and produce no slot between them.
+Linked Constraint ID(s): C4, C7
+Covered by Acceptance Criteria ID(s): AC3, AC6
+
+EC6:
+Description: Required meeting duration exceeds the entire working window, then the system must return an empty list without error.
+Linked Constraint ID(s): C5
+Covered by Acceptance Criteria ID(s): AC4
+
+EC7:
+Description: If working hours start and end at the same time (zero-length window) then system must return an empty list.
+Linked Constraint ID(s): C5
+Covered by Acceptance Criteria ID(s): AC4, AC7
+
+EC8:
+Description: A single busy interval spans the entire working window means no free gaps exist and system must return an empty list.
+Linked Constraint ID(s): C5, C7
+Covered by Acceptance Criteria ID(s): AC4, AC7
+
+Tie-breaking rules:
+
+Rule ID: TBR1
+Scenario: Multiple valid slots start at the same time (e.g., after a candidate window is applied).
+Tie Condition: Two or more slots satisfy all constraints and begin at identical times.
+Decision Rule: The system must order tied slots by duration of the available gap, ascending (shortest gap first).
+Example: If two slots both start at 10:00 but one has a 30-minute backing gap and another has 60 minutes, the 30-minute gap slot is listed first.
+
+Rule ID: TBR2
+Scenario: Two free gaps are of equal duration and start at the same time after merging overlapping busy intervals.
+Tie Condition: Gaps are indistinguishable by start time and length.
+Decision Rule: The system must order by gap end time, ascending.
+Example: If two gaps both start at 10:00 and last 30 minutes but end at 10:30 and 10:30 respectively then they are identical and treated as one slot.
+
+Rule ID: TBR3
+Scenario: A candidate time window is provided that partially overlaps multiple free gaps equally.
+Tie Condition: Multiple gaps are clipped to the same start time by the candidate window boundary.
+Decision Rule: The system must order the resulting slots by their original (pre-clip) start time, ascending.
+Example: If the candidate window starts at 10:00 and clips both a 09:45 gap and a 09:50 gap to start at 10:00, the slot derived from the 09:45 gap is listed first
+
+Traceability table:
+
+Constraint ID	Derived From	Linked AC IDs	Linked Test Name(s)
+C1	Jane Behavior: acts quickly, needs first result to be immediately actionable	AC1, AC6	test_slots_ordered_chronologically, test_first_slot_starts_at_work_start
+C2	Jane Need: concise output, no invalid slots in results	AC1, AC2, AC6	test_no_invalid_slots_returned, test_output_contains_only_valid_slots
+C3	Jane Pain Point: inconsistent behavior across identical inputs	AC2	test_deterministic_output_identical_inputs
+C4	Mo Need: deterministic behavior under overlapping/unsorted intervals	AC2, AC3	test_overlapping_intervals_merged, test_unsorted_intervals_normalized
+C5	Mo Need: explicit edge case handling, no silent failure	AC4, AC5, AC7	test_empty_list_when_no_slots, test_duration_exceeds_all_gaps, test_buffer_eliminates_gap, test_zero_length_window
+C6	Mo Pain Point: no explanation when slot is rejected	AC7	test_empty_list_returned_not_null_or_exception
+C7	Jane Need: automatic conflict resolution, no caller pre-processing required	AC3, AC5, AC6	test_adjacent_intervals_treated_as_continuous, test_overlapping_intervals_merged
+

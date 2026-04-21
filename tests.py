@@ -267,3 +267,238 @@ def test_TestAC5():
     for s in out:
         end_minutes = s.start_time.hour * 60 + s.start_time.minute + 30
         assert end_minutes <= 11 * 60
+
+
+# ---------------- C1 ----------------
+
+def test_slots_ordered_chronologically():
+    day = date(2026, 2, 24)
+    working = TimeWindow(time(9, 0), time(12, 0))
+    busy = []
+    duration = timedelta(minutes=20)
+
+    out = suggest_slots(day, working, busy, duration, n=10)
+
+    times = [s.start_time for s in out]
+    assert times == sorted(times)
+
+
+def test_first_slot_starts_at_work_start():
+    day = date(2026, 2, 24)
+    working = TimeWindow(time(9, 0), time(12, 0))
+    busy = []
+    duration = timedelta(minutes=30)
+
+    out = suggest_slots(day, working, busy, duration, n=5)
+
+    assert len(out) > 0
+    assert out[0].start_time == time(9, 0)
+
+
+# ---------------- C2 ----------------
+
+def test_no_invalid_slots_returned():
+    day = date(2026, 2, 24)
+    working = TimeWindow(time(9, 0), time(11, 0))
+    busy = [BusyInterval(time(9, 30), time(10, 0))]
+    duration = timedelta(minutes=30)
+
+    out = suggest_slots(day, working, busy, duration, n=10)
+
+    for s in out:
+        start = combine(day, s.start_time)
+        end = start + duration
+
+        # must be within working hours
+        assert working.start <= s.start_time < working.end
+        assert end <= combine(day, working.end)
+
+        # must not overlap busy
+        for b in busy:
+            assert not overlaps(
+                start,
+                end,
+                combine(day, b.start),
+                combine(day, b.end)
+            )
+
+
+def test_output_contains_only_valid_slots():
+    day = date(2026, 2, 24)
+    working = TimeWindow(time(9, 0), time(10, 0))
+    busy = [BusyInterval(time(9, 15), time(9, 45))]
+    duration = timedelta(minutes=15)
+
+    out = suggest_slots(day, working, busy, duration, n=10)
+
+    # Only valid region is [9:00–9:15] and [9:45–10:00]
+    valid_ranges = [
+        (time(9, 0), time(9, 15)),
+        (time(9, 45), time(10, 0)),
+    ]
+
+    for s in out:
+        valid = any(start <= s.start_time < end for start, end in valid_ranges)
+        assert valid
+
+
+# ---------------- C3 ----------------
+
+def test_deterministic_output_identical_inputs():
+    day = date(2026, 2, 24)
+    working = TimeWindow(time(9, 0), time(12, 0))
+    busy = [BusyInterval(time(10, 0), time(10, 30))]
+    duration = timedelta(minutes=30)
+
+    out1 = suggest_slots(day, working, busy, duration, n=10)
+    out2 = suggest_slots(day, working, busy, duration, n=10)
+
+    assert out1 == out2
+
+
+# ---------------- C4 ----------------
+
+def test_overlapping_intervals_merged():
+    day = date(2026, 2, 24)
+    working = TimeWindow(time(9, 0), time(12, 0))
+
+    busy = [
+        BusyInterval(time(10, 0), time(11, 0)),
+        BusyInterval(time(10, 30), time(11, 30)),  # overlaps
+    ]
+
+    duration = timedelta(minutes=30)
+
+    out = suggest_slots(day, working, busy, duration, n=10)
+
+    # No slot should fall inside merged [10:00–11:30]
+    for s in out:
+        assert not (time(10, 0) <= s.start_time < time(11, 30))
+
+
+def test_unsorted_intervals_normalized():
+    day = date(2026, 2, 24)
+    working = TimeWindow(time(9, 0), time(12, 0))
+
+    busy1 = [
+        BusyInterval(time(10, 0), time(10, 30)),
+        BusyInterval(time(9, 30), time(9, 45)),
+    ]
+
+    busy2 = list(reversed(busy1))
+
+    duration = timedelta(minutes=15)
+
+    out1 = suggest_slots(day, working, busy1, duration, n=10)
+    out2 = suggest_slots(day, working, busy2, duration, n=10)
+
+    assert out1 == out2
+
+
+# ---------------- C5 ----------------
+
+def test_empty_list_when_no_slots():
+    day = date(2026, 2, 24)
+    working = TimeWindow(time(9, 0), time(10, 0))
+    busy = [BusyInterval(time(9, 0), time(10, 0))]
+    duration = timedelta(minutes=30)
+
+    out = suggest_slots(day, working, busy, duration, n=5)
+
+    assert out == []
+
+
+def test_duration_exceeds_all_gaps():
+    day = date(2026, 2, 24)
+    working = TimeWindow(time(9, 0), time(11, 0))
+    busy = [
+        BusyInterval(time(9, 30), time(10, 0)),
+        BusyInterval(time(10, 15), time(10, 30)),
+    ]
+    duration = timedelta(minutes=45)
+
+    out = suggest_slots(day, working, busy, duration, n=5)
+
+    assert out == []
+
+
+def test_buffer_eliminates_gap():
+    day = date(2026, 2, 24)
+    working = TimeWindow(time(9, 0), time(10, 0))
+
+    busy = [
+        BusyInterval(time(9, 15), time(9, 30)),
+        BusyInterval(time(9, 30), time(9, 45)),
+    ]
+
+    duration = timedelta(minutes=10)
+    buffer = timedelta(minutes=10)
+
+    out = suggest_slots(day, working, busy, duration, n=10, buffer=buffer)
+
+    assert out == []
+
+
+def test_zero_length_window():
+    day = date(2026, 2, 24)
+    working = TimeWindow(time(9, 0), time(9, 0))  # zero length
+    busy = []
+    duration = timedelta(minutes=15)
+
+    out = suggest_slots(day, working, busy, duration, n=5)
+
+    assert out == []
+
+
+# ---------------- C6 ----------------
+
+def test_empty_list_returned_not_null_or_exception():
+    day = date(2026, 2, 24)
+    working = TimeWindow(time(9, 0), time(10, 0))
+    busy = [BusyInterval(time(9, 0), time(10, 0))]
+    duration = timedelta(minutes=30)
+
+    out = suggest_slots(day, working, busy, duration, n=5)
+
+    assert out == []
+    assert out is not None
+
+
+# ---------------- C7 ----------------
+
+def test_adjacent_intervals_treated_as_continuous():
+    day = date(2026, 2, 24)
+    working = TimeWindow(time(9, 0), time(12, 0))
+
+    busy = [
+        BusyInterval(time(10, 0), time(11, 0)),
+        BusyInterval(time(11, 0), time(12, 0)),  # adjacent
+    ]
+
+    duration = timedelta(minutes=30)
+
+    out = suggest_slots(day, working, busy, duration, n=10)
+
+    # No gap between 10:00–12:00
+    for s in out:
+        assert not (time(10, 0) <= s.start_time < time(12, 0))
+
+
+def test_overlapping_intervals_merged_again():
+    """
+    Duplicate coverage for C7 (as specified in table)
+    """
+    day = date(2026, 2, 24)
+    working = TimeWindow(time(9, 0), time(12, 0))
+
+    busy = [
+        BusyInterval(time(10, 0), time(11, 0)),
+        BusyInterval(time(10, 30), time(11, 30)),
+    ]
+
+    duration = timedelta(minutes=30)
+
+    out = suggest_slots(day, working, busy, duration, n=10)
+
+    for s in out:
+        assert not (time(10, 0) <= s.start_time < time(11, 30))

@@ -87,28 +87,33 @@ class InfeasibleSchedule(Exception):
     pass
 
 
+# ---------------- Helpers ----------------
 
-def _to_minutes(t: time) -> int:
-    return t.hour * 60 + t.minute
-
-
-def _to_time(m: int) -> time:
-    return time(m // 60, m % 60)
+def _to_dt(day: date, t: time) -> datetime:
+    return datetime.combine(day, t)
 
 
-def _merge(intervals):
+def _merge_intervals(intervals: List[tuple]) -> List[tuple]:
+    """
+    intervals: List[(start_dt, end_dt)] assumed start < end
+    returns merged, sorted, non-overlapping intervals
+    """
     if not intervals:
         return []
-    intervals.sort()
-    merged = [intervals[0]]
-    for s, e in intervals[1:]:
-        ps, pe = merged[-1]
-        if s <= pe:
-            merged[-1] = (ps, max(pe, e))
-        else:
-            merged.append((s, e))
-    return merged
 
+    intervals.sort(key=lambda x: x[0])
+    merged = [intervals[0]]
+
+    for cur_start, cur_end in intervals[1:]:
+        prev_start, prev_end = merged[-1]
+
+        # merge if overlapping OR adjacent (closed intervals requirement)
+        if cur_start <= prev_end:
+            merged[-1] = (prev_start, max(prev_end, cur_end))
+        else:
+            merged.append((cur_start, cur_end))
+
+    return merged
 
 # ---------------- Core Function ----------------
 
@@ -143,96 +148,78 @@ def suggest_slots(
         - You are free to choose internal representation; inputs use time-of-day.
         - See lab handout for required slot granularity (e.g., 5-min/15-min steps), if any.
     """
-
-    ##################################################################
-    # TODO: Implement as per lab handout requirements and constraints.
-    ##################################################################
-
-    # ---- Validation ----
-    ws = _to_minutes(working_hours.start)
-    we = _to_minutes(working_hours.end)
-
-    if ws >= we:
+    # ---- Early exits (C5, EC6, EC7) ----
+    if n <= 0 or duration <= timedelta(0):
         return []
 
-    dur = int(duration.total_seconds() // 60)
-    buf = int(buffer.total_seconds() // 60)
+    wh_start = _to_dt(day, working_hours.start)
+    wh_end = _to_dt(day, working_hours.end)
 
-    if dur <= 0 or dur > (we - ws) or n <= 0:
+    if wh_start >= wh_end:
         return []
 
-    # ---- Normalize busy intervals ----
-    busy = []
-    for b in busy_intervals:
-        s = _to_minutes(b.start)
-        e = _to_minutes(b.end)
+    if duration > (wh_end - wh_start):
+        return []
 
-        if s >= e:
-            return []
-
-        # clip to working hours
-        s = max(s, ws)
-        e = min(e, we)
-        if s < e:
-            busy.append((s, e))
-
-    # merge overlaps
-    busy = _merge(busy)
-
-    # apply buffer
-    busy = [(s - buf, e + buf) for s, e in busy]
-
-    # re-merge after expansion
-    busy = _merge(busy)
-
-    # clip again to working hours
-    clipped = []
-    for s, e in busy:
-        s = max(s, ws)
-        e = min(e, we)
-        if s < e:
-            clipped.append((s, e))
-    busy = clipped
-
-    # ---- Apply candidate window ----
-    search_start, search_end = ws, we
+    # ---- Apply candidate window BEFORE computing gaps (requirement 4) ----
     if candidate_window:
-        cs = _to_minutes(candidate_window.start)
-        ce = _to_minutes(candidate_window.end)
-        if cs >= ce:
+        cw_start = _to_dt(day, candidate_window.start)
+        cw_end = _to_dt(day, candidate_window.end)
+
+        # intersect working hours with candidate window
+        wh_start = max(wh_start, cw_start)
+        wh_end = min(wh_end, cw_end)
+
+        if wh_start >= wh_end:
             return []
-        search_start = max(search_start, cs)
-        search_end = min(search_end, ce)
-        if search_start >= search_end:
-            return []
 
-    # ---- Compute free intervals ----
-    free = []
-    prev = ws
-    for s, e in busy:
-        if prev < s:
-            free.append((prev, s))
-        prev = max(prev, e)
-    if prev < we:
-        free.append((prev, we))
+    # ---- Normalize busy intervals (C4, C7) ----
+    expanded = []
+    for b in busy_intervals:
+        b_start = _to_dt(day, b.start) - buffer
+        b_end = _to_dt(day, b.end) + buffer
 
-    # clip free to search window
-    free_clipped = []
-    for s, e in free:
-        s = max(s, search_start)
-        e = min(e, search_end)
-        if s < e:
-            free_clipped.append((s, e))
+        # clip to working window to reduce noise
+        if b_end <= wh_start or b_start >= wh_end:
+            continue
 
-    # ---- Generate slots ----
-    result = []
-    for s, e in free_clipped:
-        last_start = e - dur
-        t = s
-        while t <= last_start:
-            result.append(Slot(start_time=_to_time(t)))
-            if len(result) >= n:
-                return result
-            t += 1
+        b_start = max(b_start, wh_start)
+        b_end = min(b_end, wh_end)
 
-    return result
+        if b_start < b_end:
+            expanded.append((b_start, b_end))
+
+    merged_busy = _merge_intervals(expanded)
+
+    # ---- Compute free gaps ----
+    free_gaps = []
+
+    cursor = wh_start
+
+    for b_start, b_end in merged_busy:
+        if cursor < b_start:
+            free_gaps.append((cursor, b_start))
+        cursor = max(cursor, b_end)
+
+    if cursor < wh_end:
+        free_gaps.append((cursor, wh_end))
+
+    # ---- Generate sliding slots (1-minute granularity) ----
+    slots = []
+
+    for gap_start, gap_end in free_gaps:
+        gap_len = gap_end - gap_start
+
+        if gap_len < duration:
+            continue
+
+        latest_start = gap_end - duration
+        current = gap_start
+
+        while current <= latest_start:
+            slots.append(Slot(start_time=current.time()))
+            if len(slots) >= n:
+                return slots
+            current += timedelta(minutes=1)
+
+    return slots
