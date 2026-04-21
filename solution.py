@@ -87,6 +87,29 @@ class InfeasibleSchedule(Exception):
     pass
 
 
+
+def _to_minutes(t: time) -> int:
+    return t.hour * 60 + t.minute
+
+
+def _to_time(m: int) -> time:
+    return time(m // 60, m % 60)
+
+
+def _merge(intervals):
+    if not intervals:
+        return []
+    intervals.sort()
+    merged = [intervals[0]]
+    for s, e in intervals[1:]:
+        ps, pe = merged[-1]
+        if s <= pe:
+            merged[-1] = (ps, max(pe, e))
+        else:
+            merged.append((s, e))
+    return merged
+
+
 # ---------------- Core Function ----------------
 
 def suggest_slots(
@@ -124,5 +147,92 @@ def suggest_slots(
     ##################################################################
     # TODO: Implement as per lab handout requirements and constraints.
     ##################################################################
-    
-    raise NotImplementedError("suggest_slots has not been implemented yet")
+
+    # ---- Validation ----
+    ws = _to_minutes(working_hours.start)
+    we = _to_minutes(working_hours.end)
+
+    if ws >= we:
+        return []
+
+    dur = int(duration.total_seconds() // 60)
+    buf = int(buffer.total_seconds() // 60)
+
+    if dur <= 0 or dur > (we - ws) or n <= 0:
+        return []
+
+    # ---- Normalize busy intervals ----
+    busy = []
+    for b in busy_intervals:
+        s = _to_minutes(b.start)
+        e = _to_minutes(b.end)
+
+        if s >= e:
+            return []
+
+        # clip to working hours
+        s = max(s, ws)
+        e = min(e, we)
+        if s < e:
+            busy.append((s, e))
+
+    # merge overlaps
+    busy = _merge(busy)
+
+    # apply buffer
+    busy = [(s - buf, e + buf) for s, e in busy]
+
+    # re-merge after expansion
+    busy = _merge(busy)
+
+    # clip again to working hours
+    clipped = []
+    for s, e in busy:
+        s = max(s, ws)
+        e = min(e, we)
+        if s < e:
+            clipped.append((s, e))
+    busy = clipped
+
+    # ---- Apply candidate window ----
+    search_start, search_end = ws, we
+    if candidate_window:
+        cs = _to_minutes(candidate_window.start)
+        ce = _to_minutes(candidate_window.end)
+        if cs >= ce:
+            return []
+        search_start = max(search_start, cs)
+        search_end = min(search_end, ce)
+        if search_start >= search_end:
+            return []
+
+    # ---- Compute free intervals ----
+    free = []
+    prev = ws
+    for s, e in busy:
+        if prev < s:
+            free.append((prev, s))
+        prev = max(prev, e)
+    if prev < we:
+        free.append((prev, we))
+
+    # clip free to search window
+    free_clipped = []
+    for s, e in free:
+        s = max(s, search_start)
+        e = min(e, search_end)
+        if s < e:
+            free_clipped.append((s, e))
+
+    # ---- Generate slots ----
+    result = []
+    for s, e in free_clipped:
+        last_start = e - dur
+        t = s
+        while t <= last_start:
+            result.append(Slot(start_time=_to_time(t)))
+            if len(result) >= n:
+                return result
+            t += 1
+
+    return result

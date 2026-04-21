@@ -1,4 +1,106 @@
-## Student Name:
-## Student ID: 
+## Student Name: Daniel Di Giovanni
+## Student ID: 218204818
 
 Requirements #1:
+
+The system's objective is to recommend appointment slots given constraints such as busy intervals, working hours, buffer times, etc.
+
+Inputs
+
+    working_hours: (str, str) The start and end times of a working day. Start must be before end.
+    busy_intervals: List[(str, str)] Busy intervals (start and end times) where appointments cannot be scheduled. Start must be before end.
+    meeting_duration: int Length of the meeting in minutes.
+    buffer_duration: int Length of buffer duration between meetings. Defaults to zero.
+    window: (start, end) Time interval to restrict output results. Optional.
+
+Outputs
+
+    List of (start, end) intervals of available meeting times, ordered chronologically.
+
+Functional requirements
+
+1. The system shall schedule appointments only within user-specified working hours.
+2. The system shall not schedule appointments that overlap with existing busy intervals.
+3. The system shall allow users to enforce a buffer time between meetings.
+4. The system shall allow users to restrict results to a time window.
+5. The system shall return time intervals sorted chronologically.
+
+Constraints
+
+1. Appointments must only be scheduled during working hours.
+2. More than one appointment cannot occur simultaneously.
+3. The system must produce deterministic results.
+4. All provided constraints must be satisfied, otherwise no time slots should be returned.
+5. The timeslots must be at least as long as the required duration.
+6. Meeting duration must be shorter than the working day.
+
+Invariants
+
+1. Two appointments never overlap temporally.
+2. No appointments are scheduled outside of working hours.
+3. No appointments are scheduled with less than the provided buffer time between them.
+
+Negative requirements
+
+1. The system shall not schedule two meetings separated by less time than the provided buffer time.
+2. The system shall not schedule any meeting outside of working hours.
+
+Tie-breaking rules
+
+- Scenarios with more appointments scheduled should be prioritized.
+
+Exceptions and day-specific rules
+
+- No appointments should be scheduled on holidays.
+- The system should allow the user to schedule appointments outside of working hours if needed.
+- The system should allow the user to schedule recurring meetings/lunch breaks.
+
+Acceptance criteria
+
+AC1:
+Given an appointment with X minutes duration to be scheduled.
+When the schedule has no available intervals of at least X minutes.
+Then the system shall indicate that the appointment cannot be scheduled.
+Linked Constraint ID(s): C1, C2, C4
+
+AC2:
+Given an appointment to be scheduled.
+When two schedules have the exact same appointments currently scheduled.
+Then the system shall produce the exact same output for both schedules.
+Linked Constraint ID(s): C3
+
+AC3:
+Given an appointment with X minutes duration to be scheduled.
+When the schedule's working hours are less than X minutes.
+Then the system shall indicate that the appointment cannot be scheduled.
+Linked Constraint ID(s): C6
+
+AC4:
+Given an appointment with X minutes duration to be scheduled.
+When the schedule has a single availability of at least X minutes.
+Then the system provide that single availability as output.
+Linked Constraint ID(s): C5
+
+AC5:
+Given an appointment with X minutes duration to be scheduled.
+When the schedule has multiple availabilities of at least X minutes.
+Then the system provide all the availabilities sorted chronologically.
+Linked Constraint ID(s): C3, C5
+
+AC6:
+Given an appointment with X minutes duration to be scheduled plus Y minutes buffer time.
+When the schedule has multiple availabilities of at least X+2Y minutes.
+Then the system provide all the availabilities sorted chronologically.
+Linked Constraint ID(s): C2, C3, C4, C5
+
+Edge cases
+
+EC1:
+Description: No available slots in the schedule given the constraints.
+Linked Constraint ID(s): C1, C2, C4
+Covered by Acceptance Criteria ID(s): AC1
+
+EC2:
+Description: Smallest gap in schedule is smaller than requested duration.
+Linked Constraint ID(s): C1, C2, C4
+Covered by Acceptance Criteria ID(s): AC1

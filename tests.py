@@ -179,3 +179,91 @@ def test_a5_buffer_eliminates_small_gaps():
 #################################################################################
 # Add your own additional tests here to cover more cases and edge cases as needed.
 #################################################################################
+
+
+# ---------------- AC1 ----------------
+def test_TestAC1():
+    """
+    Given duration X
+    When no interval >= X exists
+    Then return empty list
+    """
+    day = date(2026, 2, 24)
+    working = TimeWindow(time(9, 0), time(10, 0))
+    busy = [BusyInterval(time(9, 0), time(10, 0))]  # fully blocked
+    duration = timedelta(minutes=30)
+
+    out = suggest_slots(day, working, busy, duration, n=5)
+
+    assert out == []
+
+
+# ---------------- AC2 ----------------
+def test_TestAC2():
+    """
+    Same input schedules -> identical outputs
+    """
+    day = date(2026, 2, 24)
+    working = TimeWindow(time(9, 0), time(12, 0))
+    busy = [BusyInterval(time(10, 0), time(10, 30))]
+    duration = timedelta(minutes=30)
+
+    out1 = suggest_slots(day, working, busy, duration, n=10)
+    out2 = suggest_slots(day, working, busy, duration, n=10)
+
+    assert out1 == out2
+
+
+# ---------------- AC3 ----------------
+def test_TestAC3():
+    """
+    Duration > working hours -> no slots
+    """
+    day = date(2026, 2, 24)
+    working = TimeWindow(time(9, 0), time(10, 0))
+    busy = []
+    duration = timedelta(minutes=90)
+
+    out = suggest_slots(day, working, busy, duration, n=5)
+
+    assert out == []
+
+
+# ---------------- AC4 ----------------
+def test_TestAC4():
+    """
+    Exactly one valid slot exists
+    """
+    day = date(2026, 2, 24)
+    working = TimeWindow(time(9, 0), time(10, 0))
+    busy = [BusyInterval(time(9, 30), time(10, 0))]
+    duration = timedelta(minutes=30)
+
+    out = suggest_slots(day, working, busy, duration, n=5)
+
+    assert len(out) == 1
+    assert out[0].start_time == time(9, 0)
+
+
+# ---------------- AC5 ----------------
+def test_TestAC5():
+    """
+    Multiple valid slots returned in chronological order
+    """
+    day = date(2026, 2, 24)
+    working = TimeWindow(time(9, 0), time(11, 0))
+    busy = []
+    duration = timedelta(minutes=30)
+
+    out = suggest_slots(day, working, busy, duration, n=5)
+
+    assert len(out) > 1
+
+    # ensure sorted
+    times = [s.start_time for s in out]
+    assert times == sorted(times)
+
+    # ensure all valid duration fits
+    for s in out:
+        end_minutes = s.start_time.hour * 60 + s.start_time.minute + 30
+        assert end_minutes <= 11 * 60
